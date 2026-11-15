@@ -148,17 +148,17 @@
                 <!-- Event Blocks Layer -->
                 <div id="events-layer" class="absolute inset-0 z-10 pointer-events-none"></div>
 
-                <!-- Live Current Time Line -->
-                <div id="now-line" class="absolute -left-11 right-0 border-t-2 border-red-500 z-20 hidden pointer-events-none pulse-now-line">
-                    <div class="absolute left-0 -top-2.5 bg-red-500 text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full shadow-xs flex items-center gap-1 uppercase tracking-wider">
-                        <span class="w-1 h-1 rounded-full bg-white animate-ping"></span>
-                        <span>Now</span>
-                    </div>
-                </div>
-
                 <!-- Floating Drag Tooltip -->
                 <div id="drag-tooltip" class="absolute left-2 bg-slate-900/90 text-white text-[11px] font-bold px-2 py-1 rounded-md shadow-lg pointer-events-none z-50 hidden flex items-center gap-1">
                     <span id="drag-tooltip-text">--:--</span>
+                </div>
+            </div>
+
+            <!-- Live Current Time Line: placed on timeline-wrapper so it extends on top of left labels AND canvas -->
+            <div id="now-line" class="absolute left-0 right-0 border-t-2 border-red-500 z-30 hidden pointer-events-none pulse-now-line">
+                <div class="absolute left-0 -top-2.5 bg-red-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full shadow-xs flex items-center gap-1 uppercase tracking-wider">
+                    <span class="w-1 h-1 rounded-full bg-white animate-ping"></span>
+                    <span>Now</span>
                 </div>
             </div>
         </div>
