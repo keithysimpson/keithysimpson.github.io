@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <title>Visual Day Planner</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -47,12 +47,27 @@
             animation: pulse-glow 2s infinite ease-in-out;
         }
 
+        #timeline-wrapper {
+            /* The timeline handles its own two-finger pinch gesture. */
+            touch-action: none;
+            overscroll-behavior: contain;
+        }
+
         .event-card {
-            touch-action: none; /* Prevents mobile scroll while dragging */
+            touch-action: none;
             cursor: grab;
         }
         .event-card:active {
             cursor: grabbing;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                scroll-behavior: auto !important;
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+            }
         }
 
         .tap-bounce:active {
@@ -93,10 +108,10 @@
                 <!-- Toggle pill -->
                 <div class="flex-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200 flex text-xs font-bold font-friendly">
                     <button id="toggle-full-day" onclick="setViewMode('full')" class="flex-1 py-1.5 px-2 rounded-lg text-center transition-all bg-white text-indigo-700 shadow-xs">
-                        ☀️ Whole Day <span class="text-[10px] opacity-75 font-sans font-normal">(6am–11pm)</span>
+                        ☀️ Whole Day <span class="text-[10px] opacity-75 font-sans font-normal">(6am–midnight)</span>
                     </button>
                     <button id="toggle-now-day" onclick="setViewMode('from-now')" class="flex-1 py-1.5 px-2 rounded-lg text-center transition-all text-slate-500 hover:text-slate-800">
-                        ⏱️ From Now <span class="text-[10px] opacity-75 font-sans font-normal">(to 11pm)</span>
+                        ⏱️ From Now <span class="text-[10px] opacity-75 font-sans font-normal">(to midnight)</span>
                     </button>
                 </div>
 
@@ -162,10 +177,20 @@
                 </div>
             </div>
         </div>
+
+        <!-- Small, non-obstructive zoom toolbar below the full-day timeline. -->
+        <div class="shrink-0 flex items-center justify-between gap-2 px-1 pt-1">
+            <span class="text-[10px] font-semibold text-slate-400">Pinch to zoom</span>
+            <div id="zoom-controls" class="flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2 py-1 shadow-sm" aria-label="Timeline zoom controls">
+                <button type="button" id="zoom-out" onclick="zoomOut()" aria-label="Zoom out" title="Zoom out" class="tap-bounce h-7 w-7 rounded-full bg-slate-100 text-slate-700 text-lg font-bold hover:bg-indigo-50 disabled:opacity-35">−</button>
+                <button type="button" id="zoom-fit" onclick="resetZoom()" aria-label="Show the whole day" title="Show the whole day" class="min-w-[68px] px-1 text-center text-[10px] font-bold text-indigo-700" aria-live="polite">Whole day</button>
+                <button type="button" id="zoom-in" onclick="zoomIn()" aria-label="Zoom in" title="Zoom in" class="tap-bounce h-7 w-7 rounded-full bg-indigo-600 text-white text-lg font-bold hover:bg-indigo-700 disabled:opacity-35">+</button>
+            </div>
+        </div>
     </main>
 
     <!-- Add / Edit Activity Modal (Optimized for Mobile Keyboards) -->
-    <div id="event-modal" class="fixed inset-0 modal-backdrop z-50 hidden overflow-y-auto flex items-start sm:items-center justify-center p-3 pt-3 sm:pt-6">
+    <div id="event-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" class="fixed inset-0 modal-backdrop z-50 hidden overflow-y-auto flex items-start sm:items-center justify-center p-3 pt-3 sm:pt-6">
         <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[85vh] sm:max-h-[90vh] flex flex-col overflow-hidden my-auto sm:my-auto animate-in zoom-in-95 duration-150">
             
             <div class="px-4 py-2.5 border-b border-slate-100 flex justify-between items-center bg-slate-50/80 shrink-0">
@@ -245,7 +270,7 @@
                 <div class="grid grid-cols-2 gap-2.5">
                     <div>
                         <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Start Time</label>
-                        <input type="time" id="task-start" step="900" class="w-full px-2.5 py-1.5 rounded-md border border-slate-300 font-normal text-slate-800 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+                        <input type="time" id="task-start" min="06:00" max="23:45" step="900" class="w-full px-2.5 py-1.5 rounded-md border border-slate-300 font-normal text-slate-800 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
                     </div>
                     <div>
                         <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Duration (mins)</label>
@@ -297,17 +322,18 @@
             </div>
         </div>
     </div>
-        </div>
-    </div>
 
     <script>
         /* ==========================================================================
            CONSTANTS & BASELINE DATA
            ========================================================================== */
         const DAY_START_HOUR = 6;   // 6:00 AM
-        const DAY_END_HOUR = 23;    // 11:00 PM
-        const FULL_START_MINS = DAY_START_HOUR * 60;  // 360
-        const FULL_END_MINS = DAY_END_HOUR * 60;      // 1380
+        const DAY_END_HOUR = 24;    // Midnight (keeps the overnight sleep anchor visible)
+        const DAY_START_MINS = DAY_START_HOUR * 60;
+        const DAY_END_MINS = DAY_END_HOUR * 60;
+        const FULL_START_MINS = DAY_START_MINS;
+        const FULL_END_MINS = DAY_END_MINS;
+        const MIN_VISIBLE_MINS = 90; // Allow a useful close-up without becoming fiddly.
 
         const STORAGE_KEY = 'kids_day_planner_items_v2';
 
@@ -319,8 +345,8 @@
             { id: 'def-4', emoji: '🥪', name: 'Lunch', start: '12:00', duration: 30, color: 'cyan', isDefault: true },
             { id: 'def-5', emoji: '🍽️', name: 'Dinner', start: '17:00', duration: 30, color: 'cyan', isDefault: true },
             { id: 'def-6', emoji: '📖', name: 'Bedtime stories', start: '20:30', duration: 30, color: 'purple', isDefault: true },
-            { id: 'def-6', emoji: '🛁', name: 'Bedtime tasks', start: '21:00', duration: 10, color: 'purple', isDefault: true },
-            { id: 'def-7', emoji: '🌙', name: 'Asleep', start: '21:30', duration: 150, color: 'slate', isDefault: true }
+            { id: 'def-7', emoji: '🛁', name: 'Bedtime tasks', start: '21:00', duration: 10, color: 'purple', isDefault: true },
+            { id: 'def-8', emoji: '🌙', name: 'Asleep', start: '21:30', duration: 150, color: 'slate', isDefault: true }
         ];
 
         // Flipped color styling: darker shade for the main card background, lighter shade for the border
@@ -339,39 +365,48 @@
            STATE
            ========================================================================== */
         let events = loadStoredEvents();
-        let viewMode = 'full'; // 'full' (6am-11pm) or 'from-now' (now-11pm)
+        let viewMode = 'full'; // 'full' (6am–midnight) or 'from-now' (now–midnight)
         let activeStartMins = FULL_START_MINS;
         let activeEndMins = FULL_END_MINS;
+        let ignoreTimelineTapUntil = 0;
 
-        /* Drag & Drop State */
-        let dragState = {
-            active: false,
-            taskId: null,
-            taskElement: null,
-            startY: 0,
-            startTopPx: 0,
-            initialStartMins: 0,
-            duration: 0,
-            currentNewStartMins: 0,
-            moved: false
-        };
+        const activeTouchPointers = new Map();
+        let pinchGesture = null;
+
+        function emptyDragState() {
+            return {
+                active: false,
+                taskId: null,
+                taskElement: null,
+                startY: 0,
+                startTopPx: 0,
+                initialStartMins: 0,
+                duration: 0,
+                currentNewStartMins: 0,
+                moved: false,
+                pixelsPerMinute: 0,
+                cleanup: null
+            };
+        }
+        let dragState = emptyDragState();
 
         /* ==========================================================================
            LIFECYCLE
            ========================================================================== */
         document.addEventListener('DOMContentLoaded', () => {
             updateViewBounds();
+            updateViewButtons();
             renderTimeline();
             updateLiveIndicators();
+            initPinchZoom();
             setInterval(updateLiveIndicators, 1000);
 
-            // Responsive redraw on screen resize or orientation change so it always fits
+            // Keep the selected time window when the phone rotates or the viewport changes.
             window.addEventListener('resize', () => {
-                updateViewBounds();
                 renderTimeline();
             });
 
-            // Ensure inputs stay visible when mobile software keyboard opens
+            // Ensure inputs stay visible when the mobile software keyboard opens.
             document.querySelectorAll('#event-modal input').forEach(input => {
                 input.addEventListener('focus', () => {
                     setTimeout(() => {
@@ -381,42 +416,182 @@
             });
         });
 
-        /* ==========================================================================
-           VIEW MODE TOGGLE: WHOLE DAY vs FROM NOW
-           ========================================================================== */
-        function setViewMode(mode) {
-            viewMode = mode;
-            const btnFull = document.getElementById('toggle-full-day');
-            const btnNow = document.getElementById('toggle-now-day');
-
-            if (mode === 'full') {
-                btnFull.className = "flex-1 py-1.5 px-2 rounded-lg text-center transition-all bg-white text-indigo-700 shadow-xs";
-                btnNow.className = "flex-1 py-1.5 px-2 rounded-lg text-center transition-all text-slate-500 hover:text-slate-800";
-            } else {
-                btnNow.className = "flex-1 py-1.5 px-2 rounded-lg text-center transition-all bg-white text-indigo-700 shadow-xs";
-                btnFull.className = "flex-1 py-1.5 px-2 rounded-lg text-center transition-all text-slate-500 hover:text-slate-800";
+        /* ========================================================================
+           VIEW RANGE AND ZOOM
+           ======================================================================== */
+        function getBaseViewBounds() {
+            if (viewMode === 'full') {
+                return { start: FULL_START_MINS, end: FULL_END_MINS };
             }
 
+            const now = new Date();
+            const nowMins = (now.getHours() * 60) + now.getMinutes();
+            let start = Math.floor(nowMins / 30) * 30;
+            start = Math.max(FULL_START_MINS, Math.min(start, FULL_END_MINS - 60));
+            return { start, end: FULL_END_MINS };
+        }
+
+        function setViewMode(mode) {
+            viewMode = mode;
+            updateViewBounds();
+            updateViewButtons();
+            renderTimeline();
+        }
+
+        function updateViewButtons() {
+            const btnFull = document.getElementById('toggle-full-day');
+            const btnNow = document.getElementById('toggle-now-day');
+            if (!btnFull || !btnNow) return;
+
+            if (viewMode === 'full') {
+                btnFull.className = 'flex-1 py-1.5 px-2 rounded-lg text-center transition-all bg-white text-indigo-700 shadow-xs';
+                btnNow.className = 'flex-1 py-1.5 px-2 rounded-lg text-center transition-all text-slate-500 hover:text-slate-800';
+                btnFull.setAttribute('aria-pressed', 'true');
+                btnNow.setAttribute('aria-pressed', 'false');
+            } else {
+                btnNow.className = 'flex-1 py-1.5 px-2 rounded-lg text-center transition-all bg-white text-indigo-700 shadow-xs';
+                btnFull.className = 'flex-1 py-1.5 px-2 rounded-lg text-center transition-all text-slate-500 hover:text-slate-800';
+                btnNow.setAttribute('aria-pressed', 'true');
+                btnFull.setAttribute('aria-pressed', 'false');
+            }
+        }
+
+        function updateViewBounds() {
+            const bounds = getBaseViewBounds();
+            activeStartMins = bounds.start;
+            activeEndMins = bounds.end;
+        }
+
+        function clamp(value, min, max) {
+            return Math.max(min, Math.min(max, value));
+        }
+
+        function constrainVisibleRange(start, span) {
+            const base = getBaseViewBounds();
+            const baseSpan = base.end - base.start;
+            const nextSpan = clamp(span, Math.min(MIN_VISIBLE_MINS, baseSpan), baseSpan);
+            const nextStart = clamp(start, base.start, base.end - nextSpan);
+            return { start: nextStart, end: nextStart + nextSpan };
+        }
+
+        function applyVisibleRange(start, span) {
+            const range = constrainVisibleRange(start, span);
+            activeStartMins = range.start;
+            activeEndMins = range.end;
+            renderTimeline();
+        }
+
+        function zoomBy(factor, anchorRatio = 0.5) {
+            const currentSpan = activeEndMins - activeStartMins;
+            const base = getBaseViewBounds();
+            const nextSpan = clamp(currentSpan * factor, Math.min(MIN_VISIBLE_MINS, base.end - base.start), base.end - base.start);
+            const anchorMins = activeStartMins + currentSpan * clamp(anchorRatio, 0, 1);
+            const nextStart = anchorMins - nextSpan * anchorRatio;
+            applyVisibleRange(nextStart, nextSpan);
+        }
+
+        function zoomIn() {
+            zoomBy(0.8);
+        }
+
+        function zoomOut() {
+            zoomBy(1.25);
+        }
+
+        function resetZoom() {
             updateViewBounds();
             renderTimeline();
         }
 
-        function updateViewBounds() {
-            if (viewMode === 'full') {
-                activeStartMins = FULL_START_MINS;
-                activeEndMins = FULL_END_MINS;
+        function updateZoomControls() {
+            const label = document.getElementById('zoom-fit');
+            const zoomInButton = document.getElementById('zoom-in');
+            const zoomOutButton = document.getElementById('zoom-out');
+            if (!label || !zoomInButton || !zoomOutButton) return;
+
+            const base = getBaseViewBounds();
+            const span = activeEndMins - activeStartMins;
+            const atFit = Math.abs(span - (base.end - base.start)) < 1 && Math.abs(activeStartMins - base.start) < 1;
+            if (atFit) {
+                label.textContent = viewMode === 'full' ? 'Whole day' : 'From now';
             } else {
-                // "From Now" mode
-                const now = new Date();
-                const nowMins = (now.getHours() * 60) + now.getMinutes();
-
-                // Round down to current half-hour so the ongoing activity is visible near the top
-                let start = Math.floor(nowMins / 30) * 30;
-                start = Math.max(FULL_START_MINS, Math.min(start, FULL_END_MINS - 60));
-
-                activeStartMins = start;
-                activeEndMins = FULL_END_MINS;
+                const hours = span / 60;
+                label.textContent = `${hours.toFixed(hours % 1 ? 1 : 0)}h view`;
             }
+
+            const minSpan = Math.min(MIN_VISIBLE_MINS, base.end - base.start);
+            zoomInButton.disabled = span <= minSpan + 1;
+            zoomOutButton.disabled = atFit;
+            zoomInButton.setAttribute('aria-disabled', String(zoomInButton.disabled));
+            zoomOutButton.setAttribute('aria-disabled', String(zoomOutButton.disabled));
+        }
+
+        /* Custom two-finger pinch zoom. Moving both fingers together pans the zoomed window. */
+        function initPinchZoom() {
+            const wrapper = document.getElementById('timeline-wrapper');
+            if (!wrapper) return;
+
+            wrapper.addEventListener('pointerdown', event => {
+                if (event.pointerType !== 'touch') return;
+                activeTouchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+                if (activeTouchPointers.size === 2) {
+                    const points = Array.from(activeTouchPointers.values());
+                    const centerY = (points[0].y + points[1].y) / 2;
+                    const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+                    const canvasRect = document.getElementById('timeline-canvas').getBoundingClientRect();
+                    const centerRatio = clamp((centerY - canvasRect.top) / Math.max(1, canvasRect.height), 0, 1);
+                    const span = activeEndMins - activeStartMins;
+
+                    pinchGesture = {
+                        startDistance: Math.max(1, distance),
+                        startSpan: span,
+                        anchorMins: activeStartMins + (span * centerRatio)
+                    };
+                    cancelActiveDragForPinch();
+                    ignoreTimelineTapUntil = Date.now() + 900;
+                    event.preventDefault();
+                }
+            }, true);
+
+            window.addEventListener('pointermove', event => {
+                if (event.pointerType !== 'touch' || !activeTouchPointers.has(event.pointerId)) return;
+                activeTouchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+                if (!pinchGesture || activeTouchPointers.size < 2) return;
+                if (event.cancelable) event.preventDefault();
+
+                const points = Array.from(activeTouchPointers.values()).slice(0, 2);
+                const distance = Math.max(1, Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y));
+                const centerY = (points[0].y + points[1].y) / 2;
+                const canvasRect = document.getElementById('timeline-canvas').getBoundingClientRect();
+                const centerRatio = clamp((centerY - canvasRect.top) / Math.max(1, canvasRect.height), 0, 1);
+                const nextSpan = pinchGesture.startSpan * (pinchGesture.startDistance / distance);
+                const nextStart = pinchGesture.anchorMins - (centerRatio * nextSpan);
+
+                applyVisibleRange(nextStart, nextSpan);
+                ignoreTimelineTapUntil = Date.now() + 900;
+            }, { passive: false });
+
+            const finishPointer = event => {
+                if (event.pointerType !== 'touch') return;
+                const wasPinching = Boolean(pinchGesture);
+                activeTouchPointers.delete(event.pointerId);
+                if (activeTouchPointers.size < 2) pinchGesture = null;
+                // A normal one-finger tap must still activate tap-to-add.
+                if (wasPinching) {
+                    ignoreTimelineTapUntil = Math.max(ignoreTimelineTapUntil, Date.now() + 350);
+                }
+            };
+            window.addEventListener('pointerup', finishPointer);
+            window.addEventListener('pointercancel', finishPointer);
+        }
+
+        function cancelActiveDragForPinch() {
+            if (dragState.cleanup) dragState.cleanup();
+            else dragState = emptyDragState();
+            const tooltip = document.getElementById('drag-tooltip');
+            if (tooltip) tooltip.classList.add('hidden');
         }
 
         /* ==========================================================================
@@ -490,7 +665,7 @@
                 const card = document.createElement('div');
                 card.id = `card-${task.id}`;
                 card.dataset.taskId = task.id;
-                card.className = `event-card absolute rounded-sm border shadow-xs pointer-events-auto flex items-center px-1.5 overflow-hidden select-none transition-shadow ${palette.bg} ${palette.border} ${palette.text}`;
+                card.className = `event-card absolute rounded-lg border shadow-sm pointer-events-auto flex items-center px-1.5 overflow-hidden select-none transition-shadow ${palette.bg} ${palette.border} ${palette.text}`;
                 
                 card.style.top = `${topPx}px`;
                 card.style.height = `${heightPx}px`;
@@ -529,6 +704,7 @@
             });
 
             updateNowLine(pixelsPerMinute);
+            updateZoomControls();
         }
 
         /* Calculate columns for overlapping events */
@@ -594,98 +770,105 @@
             return result;
         }
 
-        /* ==========================================================================
+        /* ========================================================================
            DRAG & DROP TO REPOSITION EVENTS
-           ========================================================================== */
+           ======================================================================== */
         function setupCardDrag(card, task, initialTopPx, pixelsPerMinute) {
-            card.onpointerdown = (e) => {
-                // Only primary pointer button
-                if (e.button !== 0 && e.pointerType === 'mouse') return;
+            card.onpointerdown = event => {
+                // A second finger belongs to the pinch gesture, not a new card drag.
+                if (event.pointerType === 'touch' && activeTouchPointers.size > 1) return;
+                if (event.button !== 0 && event.pointerType === 'mouse') return;
 
-                const startY = e.clientY;
+                const pointerId = event.pointerId;
+                const startY = event.clientY;
                 const initialStartMins = timeStringToMinutes(task.start);
-
-                dragState = {
+                const state = {
                     active: false,
                     taskId: task.id,
                     taskElement: card,
-                    startY: startY,
+                    startY,
                     startTopPx: initialTopPx,
-                    initialStartMins: initialStartMins,
+                    initialStartMins,
                     duration: task.duration,
                     currentNewStartMins: initialStartMins,
                     moved: false,
-                    pixelsPerMinute: pixelsPerMinute
+                    pixelsPerMinute,
+                    cleanup: null
                 };
+                dragState = state;
 
-                const onPointerMove = (moveEvent) => {
-                    const deltaY = moveEvent.clientY - dragState.startY;
-
-                    // Exceed drag deadzone threshold
-                    if (!dragState.moved && Math.abs(deltaY) > 5) {
-                        dragState.moved = true;
-                        dragState.active = true;
-                        card.classList.add('z-50', 'ring-2', 'ring-indigo-600', 'shadow-lg', 'scale-[1.01]', 'opacity-90');
-                        card.setPointerCapture(moveEvent.pointerId);
-                    }
-
-                    if (dragState.active) {
-                        // Calculate new time snapped to 15-minute intervals
-                        const deltaMinutes = (deltaY / dragState.pixelsPerMinute);
-                        const snappedDeltaMinutes = Math.round(deltaMinutes / 15) * 15;
-                        
-                        let newStartMins = dragState.initialStartMins + snappedDeltaMinutes;
-                        // Clamp between day bounds
-                        newStartMins = Math.max(DAY_START_HOUR * 60, Math.min(newStartMins, (DAY_END_HOUR * 60) - dragState.duration));
-                        dragState.currentNewStartMins = newStartMins;
-
-                        // Visual preview translation
-                        const visualTopPx = (newStartMins - activeStartMins) * dragState.pixelsPerMinute;
-                        card.style.top = `${visualTopPx}px`;
-
-                        // Show drag tooltip
-                        const tooltip = document.getElementById('drag-tooltip');
-                        const tooltipText = document.getElementById('drag-tooltip-text');
-                        tooltip.style.top = `${Math.max(4, visualTopPx - 26)}px`;
-                        tooltipText.innerText = `Move to ${formatTime(minutesToTimeString(newStartMins))} – ${addMinutes(minutesToTimeString(newStartMins), dragState.duration)}`;
-                        tooltip.classList.remove('hidden');
-                    }
-                };
-
-                const onPointerUp = (upEvent) => {
+                const removeListeners = () => {
                     window.removeEventListener('pointermove', onPointerMove);
                     window.removeEventListener('pointerup', onPointerUp);
-                    window.removeEventListener('pointercancel', onPointerUp);
+                    window.removeEventListener('pointercancel', onPointerCancel);
+                    card.classList.remove('z-50', 'ring-2', 'ring-indigo-600', 'shadow-lg', 'scale-[1.01]', 'opacity-90');
+                    const tooltip = document.getElementById('drag-tooltip');
+                    if (tooltip) tooltip.classList.add('hidden');
+                    try {
+                        if (card.hasPointerCapture && card.hasPointerCapture(pointerId)) card.releasePointerCapture(pointerId);
+                    } catch (_) {}
+                    if (dragState === state) dragState = emptyDragState();
+                };
+                state.cleanup = removeListeners;
 
-                    document.getElementById('drag-tooltip').classList.add('hidden');
+                const onPointerMove = moveEvent => {
+                    if (moveEvent.pointerId !== pointerId || dragState !== state) return;
+                    const deltaY = moveEvent.clientY - state.startY;
 
-                    if (dragState.active && dragState.moved) {
-                        try {
-                            card.releasePointerCapture(upEvent.pointerId);
-                        } catch (err) {}
+                    if (!state.moved && Math.abs(deltaY) > 5) {
+                        state.moved = true;
+                        state.active = true;
+                        ignoreTimelineTapUntil = Date.now() + 500;
+                        card.classList.add('z-50', 'ring-2', 'ring-indigo-600', 'shadow-lg', 'scale-[1.01]', 'opacity-90');
+                        try { card.setPointerCapture(pointerId); } catch (_) {}
+                    }
 
-                        card.classList.remove('z-50', 'ring-2', 'ring-indigo-600', 'shadow-lg', 'scale-[1.01]', 'opacity-90');
+                    if (!state.active) return;
+                    if (moveEvent.cancelable) moveEvent.preventDefault();
 
-                        // Save updated time if changed
-                        const targetTask = events.find(t => String(t.id) === String(dragState.taskId));
+                    const deltaMinutes = deltaY / state.pixelsPerMinute;
+                    const snappedDeltaMinutes = Math.round(deltaMinutes / 15) * 15;
+                    const latestStart = Math.max(DAY_START_MINS, DAY_END_MINS - state.duration);
+                    const newStartMins = clamp(state.initialStartMins + snappedDeltaMinutes, DAY_START_MINS, latestStart);
+                    state.currentNewStartMins = newStartMins;
+
+                    const visualTopPx = (newStartMins - activeStartMins) * state.pixelsPerMinute;
+                    card.style.top = `${visualTopPx}px`;
+
+                    const tooltip = document.getElementById('drag-tooltip');
+                    const tooltipText = document.getElementById('drag-tooltip-text');
+                    tooltip.style.top = `${Math.max(4, visualTopPx - 26)}px`;
+                    tooltipText.innerText = `Move to ${formatTime(minutesToTimeString(newStartMins))} – ${addMinutes(minutesToTimeString(newStartMins), state.duration)}`;
+                    tooltip.classList.remove('hidden');
+                };
+
+                const finish = (finishEvent, cancelled = false) => {
+                    if (finishEvent.pointerId !== pointerId || dragState !== state) return;
+                    const didMove = state.active && state.moved;
+                    const nextStart = state.currentNewStartMins;
+                    const targetTask = events.find(item => String(item.id) === String(state.taskId));
+                    removeListeners();
+
+                    if (cancelled) return;
+                    if (didMove) {
                         if (targetTask) {
-                            targetTask.start = minutesToTimeString(dragState.currentNewStartMins);
+                            targetTask.start = minutesToTimeString(nextStart);
                             saveStoredEvents();
                         }
-
+                        ignoreTimelineTapUntil = Date.now() + 500;
                         renderTimeline();
                         updateLiveIndicators();
                     } else {
-                        // It was a click/tap without dragging: open edit modal
+                        // A tap opens the activity editor; dragging remains an optional shortcut.
                         openEventModal(task);
                     }
-
-                    dragState.active = false;
                 };
 
+                const onPointerUp = upEvent => finish(upEvent, false);
+                const onPointerCancel = cancelEvent => finish(cancelEvent, true);
                 window.addEventListener('pointermove', onPointerMove);
                 window.addEventListener('pointerup', onPointerUp);
-                window.addEventListener('pointercancel', onPointerUp);
+                window.addEventListener('pointercancel', onPointerCancel);
             };
         }
 
@@ -774,7 +957,7 @@
            TAP-TO-ADD ON EMPTY TIMELINE SLOT
            ========================================================================== */
         function handleTimelineClick(event) {
-            if (dragState.active || dragState.moved) return;
+            if (Date.now() < ignoreTimelineTapUntil || dragState.active) return;
 
             const canvas = document.getElementById('timeline-canvas');
             const rect = canvas.getBoundingClientRect();
@@ -852,30 +1035,40 @@
             const name = document.getElementById('task-name').value.trim();
             const emoji = document.getElementById('task-emoji').value || '🌟';
             const start = document.getElementById('task-start').value;
-            const duration = parseInt(document.getElementById('task-duration').value, 10);
+            const duration = Number(document.getElementById('task-duration').value);
             const color = document.getElementById('task-color').value;
 
             if (!name) {
-                showModalError("Please enter an activity name!");
+                showModalError('Please enter an activity name!');
                 return;
             }
-            if (!start) {
-                showModalError("Please pick a start time!");
+            if (!/^\d{2}:\d{2}$/.test(start) || !isValidTimeString(start)) {
+                showModalError('Please choose a valid start time!');
                 return;
             }
-            if (isNaN(duration) || duration <= 0) {
-                showModalError("Please enter a valid duration!");
+
+            const startMins = timeStringToMinutes(start);
+            if (startMins < DAY_START_MINS || startMins > DAY_END_MINS - 15) {
+                showModalError('Choose a start time between 6:00 AM and 11:45 PM.');
+                return;
+            }
+            if (!Number.isInteger(duration) || duration < 5 || duration > 360 || duration % 5 !== 0) {
+                showModalError('Choose a duration from 5 to 360 minutes, in 5-minute steps.');
+                return;
+            }
+            if (startMins + duration > DAY_END_MINS) {
+                showModalError('That activity would run past midnight. Try an earlier start or a shorter duration.');
                 return;
             }
 
             if (id) {
-                const idx = events.findIndex(e => String(e.id) === String(id));
+                const idx = events.findIndex(item => String(item.id) === String(id));
                 if (idx !== -1) {
                     events[idx] = { ...events[idx], name, emoji, start, duration, color };
                 }
             } else {
                 events.push({
-                    id: 'usr-' + Date.now(),
+                    id: createEventId(),
                     name,
                     emoji,
                     start,
@@ -887,6 +1080,7 @@
 
             saveStoredEvents();
             renderTimeline();
+            updateLiveIndicators();
             closeModal();
         }
 
@@ -953,43 +1147,101 @@
            ========================================================================== */
         function confirmStartFresh() {
             if (confirm("Clear all added activities and start fresh with standard routine?")) {
-                events = JSON.parse(JSON.stringify(defaultRoutine));
+                events = cloneDefaultRoutine();
                 saveStoredEvents();
                 renderTimeline();
+                updateLiveIndicators();
             }
         }
 
-        /* ==========================================================================
+        /* ========================================================================
            STORAGE
-           ========================================================================== */
+           ======================================================================== */
+        function cloneDefaultRoutine() {
+            return JSON.parse(JSON.stringify(defaultRoutine));
+        }
+
+        function createEventId() {
+            if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+                return `usr-${window.crypto.randomUUID()}`;
+            }
+            return `usr-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+        }
+
         function loadStoredEvents() {
             try {
                 const stored = localStorage.getItem(STORAGE_KEY);
-                if (stored) {
+                if (stored !== null) {
                     const parsed = JSON.parse(stored);
-                    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+                    // An empty array is a valid saved schedule, not a request to restore defaults.
+                    if (Array.isArray(parsed)) {
+                        const seenIds = new Set();
+                        let changed = false;
+                        const normalised = parsed.filter(item => item && typeof item === 'object').map((item, index) => {
+                            const copy = { ...item };
+                            const currentId = copy.id == null ? '' : String(copy.id).trim();
+                            if (!currentId || seenIds.has(currentId)) {
+                                const base = currentId || `activity-${index + 1}`;
+                                let candidate = `${base}-fixed-${index + 1}`;
+                                let suffix = 2;
+                                while (seenIds.has(candidate)) candidate = `${base}-fixed-${index + 1}-${suffix++}`;
+                                copy.id = candidate;
+                                changed = true;
+                            } else {
+                                copy.id = currentId;
+                            }
+                            seenIds.add(copy.id);
+                            return copy;
+                        });
+                        if (normalised.length !== parsed.length) changed = true;
+                        if (changed) {
+                            try {
+                                localStorage.setItem(STORAGE_KEY, JSON.stringify(normalised));
+                            } catch (migrationSaveError) {
+                                // Keep the repaired in-memory data even if the migration write fails.
+                                console.warn('Could not save the activity ID migration:', migrationSaveError);
+                            }
+                        }
+                        return normalised;
+                    }
                 }
-            } catch (e) {
-                console.error("Storage load error:", e);
+            } catch (error) {
+                console.error('Storage load error:', error);
             }
-            return JSON.parse(JSON.stringify(defaultRoutine));
+            return cloneDefaultRoutine();
         }
 
         function saveStoredEvents() {
             try {
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
-            } catch (e) {
-                console.error("Storage save error:", e);
+            } catch (error) {
+                console.error('Storage save error:', error);
+                showStorageWarning();
+            }
+        }
+
+        function showStorageWarning() {
+            // Keep the planner usable even when browser storage is unavailable or full.
+            const errorEl = document.getElementById('modal-error');
+            if (errorEl && !document.getElementById('event-modal').classList.contains('hidden')) {
+                errorEl.textContent = 'Changes could not be saved on this device. Please check your browser storage settings.';
+                errorEl.classList.remove('hidden');
             }
         }
 
         /* ==========================================================================
            TIME HELPERS
            ========================================================================== */
+        function isValidTimeString(str) {
+            if (typeof str !== 'string' || !/^\d{2}:\d{2}$/.test(str)) return false;
+            const [hours, minutes] = str.split(':').map(Number);
+            return Number.isInteger(hours) && Number.isInteger(minutes) && hours >= 0 && hours <= 23 && minutes >= 0 && minutes <= 59;
+        }
+
         function timeStringToMinutes(str) {
-            if (!str) return 0;
+            if (!isValidTimeString(str)) return 0;
             const [h, m] = str.split(':').map(Number);
-            return (h * 60) + (m || 0);
+            return (h * 60) + m;
         }
 
         function minutesToTimeString(totalMins) {
